@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Интерактивная карта</title>
+    <style>
+        /* Сброс стилей */
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #5c8f45;
+            font-family: Arial, Helvetica, sans-serif;
+            font-weight: 900;
+            user-select: none; /* Запрет выделения текста при перетаскивании */
+        }
+
+        /* Контейнер для карты */
+        #map-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        /* Карта (фиксированный размер) */
+        #map {
+            position: relative;
+            width: 1000px;
+            height: 1000px;
+            background-color: #5c8f45;
+            cursor: grab;
+            flex-shrink: 0;
+        }
+
+        #map:active {
+            cursor: grabbing;
+        }
+
+        /* Дороги */
+        .road-horizontal {
+            position: absolute;
+            top: 480px;
+            left: 0;
+            width: 100%;
+            height: 35px;
+            background-color: #9e9e9e;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1;
+            pointer-events: none; /* Клики проходят сквозь дороги */
+        }
+
+        .road-vertical {
+            position: absolute;
+            top: 0;
+            left: 680px;
+            width: 35px;
+            height: 100%;
+            background-color: #9e9e9e;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        .road-text {
+            color: #ffffff;
+            font-size: 20px;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.4);
+            white-space: nowrap;
+        }
+
+        .road-text-vertical {
+            transform: rotate(90deg);
+            color: #ffffff;
+            font-size: 20px;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.4);
+            white-space: nowrap;
+        }
+
+        /* Блоки (дома) */
+        .block {
+            position: absolute;
+            background-color: #ffffff;
+            color: #000000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 8px;
+            box-sizing: border-box;
+            z-index: 2;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.15);
+            word-wrap: break-word;
+            overflow-wrap: break-word;
+            overflow: hidden;
+            line-height: 1.1;
+            cursor: pointer;
+            transition: transform 0.1s, box-shadow 0.1s;
+        }
+
+        .block:active {
+            transform: scale(0.95);
+            box-shadow: 0 0 15px rgba(0,0,0,0.4);
+        }
+
+        /* Размеры домов (все квадратные, кроме многоэтажки глемукса, склада и мэрии) */
+        .mairiya { top: 270px; left: 180px; width: 270px; height: 150px; font-size: 26px; }
+        .kefir { top: 170px; left: 480px; width: 110px; height: 110px; font-size: 20px; }
+        .tomere { top: 290px; left: 480px; width: 120px; height: 120px; font-size: 22px; }
+        .kvapl { top: 180px; left: 720px; width: 110px; height: 110px; font-size: 22px; }
+        .sklad { top: 180px; left: 850px; width: 300px; height: 140px; font-size: 26px; }
+        .news { top: 510px; left: 10px; width: 140px; height: 140px; font-size: 15px; }
+        .purpul { top: 530px; left: 180px; width: 120px; height: 120px; font-size: 20px; }
+        .glemuk { top: 530px; left: 360px; width: 270px; height: 120px; font-size: 20px; }
+        .boty { top: 670px; left: 360px; width: 150px; height: 150px; font-size: 38px; }
+        .roma { top: 520px; left: 730px; width: 100px; height: 100px; font-size: 22px; }
+        .bank { top: 520px; left: 850px; width: 130px; height: 130px; font-size: 24px; }
+
+        /* --- ДИАЛОГ В СТИЛЕ MATERIAL 3 (BOTTOM SHEET, светлая тема) --- */
+        #info-dialog {
+            /* Позиционируем внизу экрана */
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            top: auto;
+            margin: 0;
+            width: 100%;
+            max-width: 100%;
+            max-height: 70vh;
+            border: none;
+            padding: 0;
+            /* Закругляем только верхние углы, как в M3 */
+            border-radius: 28px 28px 0 0;
+            background-color: #F7F2FA;      /* M3 surface-container-low */
+            color: #1D1B20;                 /* M3 on-surface */
+            box-shadow: 0 -8px 24px rgba(0,0,0,0.25);
+            overflow: hidden;
+            font-family: 'Roboto', 'Segoe UI', Arial, Helvetica, sans-serif;
+        }
+
+        /* Затемнение фона (scrim) */
+        #info-dialog::backdrop {
+            background: rgba(0, 0, 0, 0.35);
+        }
+
+        /* Ручка перетаскивания сверху — как у M3 bottom sheet */
+        #info-dialog .drag-handle {
+            width: 32px;
+            height: 4px;
+            border-radius: 2px;
+            background-color: #CAC4D0;      /* M3 outline-variant */
+            margin: 16px auto 0 auto;
+        }
+
+        /* Заголовок — M3 headline-small */
+        #info-dialog .dialog-title {
+            font-weight: 400;
+            font-size: 24px;
+            line-height: 1.3;
+            padding: 16px 24px 8px 24px;
+            color: #1D1B20;                 /* M3 on-surface */
+        }
+
+        /* Текст — M3 body-medium */
+        .dialog-content {
+            font-weight: 400;
+            font-size: 14px;
+            line-height: 1.5;
+            letter-spacing: 0.25px;
+            padding: 0 24px 16px 24px;
+            color: #49454F;                 /* M3 on-surface-variant */
+        }
+
+        .dialog-actions {
+            display: flex;
+            justify-content: flex-end;
+            padding: 8px 16px 20px 16px;
+        }
+
+        /* Кнопка — M3 filled button */
+        .dialog-close-btn {
+            background-color: #6750A4;      /* M3 primary */
+            border: none;
+            color: #FFFFFF;                 /* M3 on-primary */
+            font-family: inherit;
+            font-weight: 500;
+            font-size: 14px;
+            letter-spacing: 0.1px;
+            padding: 10px 24px;
+            cursor: pointer;
+            border-radius: 100px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+            transition: box-shadow 0.15s, background-color 0.15s;
+        }
+
+        .dialog-close-btn:hover {
+            background-color: #7966B0;      /* M3 primary slightly lighter */
+            box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+        }
+
+        .dialog-close-btn:active {
+            background-color: #5A4494;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="map-container">
+        <div id="map">
+            <div class="road-horizontal">
+                <span class="road-text">ул. ШО</span>
+            </div>
+            <div class="road-vertical">
+                <span class="road-text-vertical">Кифоз-стрит</span>
+            </div>
+
+            <!-- Дома -->
+            <div class="block mairiya" data-id="mairiya">Мэрия/Хеске</div>
+            <div class="block kefir" data-id="kefir">Магазин<br>"Кефир"</div>
+            <div class="block tomere" data-id="tomere">томере</div>
+            <div class="block kvapl" data-id="kvapl">квапл</div>
+            <div class="block sklad" data-id="sklad">Склад</div>
+            <div class="block news" data-id="news">Новости<br>"Известия<br>нихуя не<br>известно"</div>
+            <div class="block purpul" data-id="purpul">пурпуле<br>щка</div>
+            <div class="block glemuk" data-id="glemuk">глемукс/кот/пятерк</div>
+            <div class="block boty" data-id="boty">боты</div>
+            <div class="block roma" data-id="roma">рома</div>
+            <div class="block bank" data-id="bank">банк</div>
+        </div>
+    </div>
+
+    <!-- Нативный диалог, оформленный под bottom sheet -->
+    <dialog id="info-dialog">
+        <div class="drag-handle"></div>
+        <div class="dialog-title" id="modal-title">Заголовок</div>
+        <div class="dialog-content" id="modal-text">Текст...</div>
+        <div class="dialog-actions">
+            <button class="dialog-close-btn" id="dialog-close">Закрыть</button>
+        </div>
+    </dialog>
+
+    <!-- Подключаем Panzoom для идеального зума -->
+    <script src="https://unpkg.com/panzoom@9.4.0/dist/panzoom.min.js"></script>
+    <script>
+        // 1. Настройка зума и перемещения
+        const mapElement = document.getElementById('map');
+        const panzoomInstance = panzoom(mapElement, {
+            maxZoom: 5,
+            minZoom: 0.5,
+            bounds: true,
+            boundsPadding: 0.5,
+            zoomDoubleClickSpeed: 1
+        });
+
+        document.getElementById('map-container').addEventListener('wheel', function(e) {
+            e.preventDefault();
+        }, { passive: false });
+
+        // 2. База данных текстов
+        const database = {
+            'mairiya': { title: 'Мэрия / Хеске', text: 'Мэрия, там работает Хескер. Туда можно прийти и спросить у него: "Где моя зарплата?", получив ответ: "В пизде".' },
+            'tomere': { title: 'Томере', text: 'Друг хескера, является депутатом государственной думы.' },
+            'purpul': { title: 'Пурпулезка', text: 'Пурпулезка, создал магазин Кефир.' },
+            'glemuk': { title: 'Глемукс / Кот / Пятерка', text: 'Многоэтажка, живут глемукс, казахский кот и пятерка.' },
+            'roma': { title: 'Рома', text: 'Однокласник Хескера в рл, тоже депутат Госдумы.' },
+            'bank': { title: 'Банк', text: 'Положишь туда денег - пожалуйста 🥺' },
+            'kvapl': { title: 'Квапл', text: 'Друг пурпулезки, работает в магазине Кефир продавцом.' },
+            'sklad': { title: 'Склад', text: 'Хранится все для жизни, и под замком!' },
+            'boty': { title: 'Боты', text: 'Такие боты как боярышник метр, орехометр, ии, ирис и остальные.' },
+            'news': { title: 'Новости', text: 'Появился склад, банк. В планах: сделать ТЦ' },
+            'kefir': { title: 'Магазин "Кефир"', text: 'Здесь продают кефир. Работает квапл.' }
+        };
+
+        // 3. Логика кликов (Защита от срабатывания при перетаскивании)
+        const dialog = document.getElementById('info-dialog');
+        const modalTitle = document.getElementById('modal-title');
+        const modalText = document.getElementById('modal-text');
+
+        let isDragging = false;
+
+        // Если начали двигать карту - ставим флаг
+        panzoomInstance.on('panstart', () => { 
+            isDragging = true; 
+        });
+
+        // Если закончили двигать - снимаем флаг с небольшой задержкой
+        panzoomInstance.on('panend', () => { 
+            setTimeout(() => { isDragging = false; }, 50); 
+        });
+
+        // Вешаем нажатие на каждый дом (pointerdown/pointerup, чтобы работало сразу и не конфликтовало с перетаскиванием)
+        document.querySelectorAll('.block').forEach(block => {
+            block.addEventListener('pointerdown', (e) => {
+                // Запоминаем, где и когда нажали
+                block._startX = e.clientX;
+                block._startY = e.clientY;
+                block._startT = Date.now();
+                isDragging = false;
+            });
+
+            block.addEventListener('pointerup', (e) => {
+                // Если карту тащили (сдвиг больше 10px или дольше 600мс) - игнорируем
+                const dx = Math.abs(e.clientX - (block._startX ?? e.clientX));
+                const dy = Math.abs(e.clientY - (block._startY ?? e.clientY));
+                const dt = Date.now() - (block._startT ?? Date.now());
+                if (isDragging || dx > 10 || dy > 10 || dt > 600) return;
+
+                const id = block.getAttribute('data-id');
+                if (database[id]) {
+                    modalTitle.textContent = database[id].title;
+                    modalText.textContent = database[id].text;
+
+                    // Открываем диалог снизу
+                    dialog.showModal();
+                }
+            });
+        });
+
+        // Закрытие по кнопке
+        document.getElementById('dialog-close').addEventListener('click', () => {
+            dialog.close();
+        });
+
+        // Закрытие по тапу на фон
+        dialog.addEventListener('click', (e) => {
+            if (e.target === dialog) dialog.close();
+        });
+    </script>
+</body>
+</html>
